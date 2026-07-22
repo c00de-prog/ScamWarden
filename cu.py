@@ -46,10 +46,8 @@ def check_url(target_url):
                 analysis_id = scan_response.json()["data"]["id"]
                 analysis_url = f"https://www.virustotal.com/api/v3/analyses/{analysis_id}"
                 
-                # Заводим счетчик для анимации точек
-                dot_count = 1
-                
-                while True: 
+                max_attempts = 20
+                for attempt in range(max_attempts):
                     result_response = requests.get(analysis_url, headers=headers)
                     if result_response.status_code == 200:
                         analysis_data = result_response.json()["data"]["attributes"]
@@ -62,12 +60,12 @@ def check_url(target_url):
                             print(f"📊 Живой анализ завершен: {stats}")
                             return stats['malicious'] == 0 and stats['suspicious'] == 0
                     
-                    dots = "." * dot_count
+                    dots = "." * (attempt % 3 + 1)
                     print(f"\r⏳ Ожидание вердикта песочницы{dots:<3}", end="", flush=True)
                     
-                    dot_count = dot_count + 1 if dot_count < 3 else 1
-                    
                     time.sleep(1.5)
+                
+                print("\n⏱️ Таймаут анализа, вердикт не получен")
             
             return True
             
