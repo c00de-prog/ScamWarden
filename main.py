@@ -39,7 +39,7 @@ while True:
                  
                 for url in found_urls:
                     extracted = tldextract.extract(url.lower())
-                    current_domain = extracted.registered_domain
+                    current_domain = extracted.top_domain_under_public_suffix
 
                     if current_domain in allowed_domains:
                         print(f'this link is safe {url}')
