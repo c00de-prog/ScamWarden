@@ -1,0 +1,71 @@
+import tldextract
+import pyperclip
+import time
+import os
+import re
+from cu import check_url
+#variable for memory
+last_checked_text = ""
+
+white_list = "whitelist.txt"
+if not os.path.exists(white_list):
+    with open(white_list, "w") as f:
+        f.write('')
+
+url_pattern = re.compile(r'https?://[^\s]+')
+
+while True:
+    try:    
+        # reading clipboard
+        text = pyperclip.paste().strip()
+
+        #checking if clipboard info changed
+        if text != last_checked_text:
+            
+            # writing in a memory
+            last_checked_text = text 
+
+            # finds all links in a text
+            found_urls = url_pattern.findall(text)
+                
+            # checks it in whitelist
+            if found_urls:
+                # reads whitelist
+                with open(white_list, 'r') as f:
+                    allowed_domains = [line.strip().lower() for line in f.readlines() if line.strip()]
+
+                modified_text = text
+                was_cleared = False
+                 
+                for url in found_urls:
+                    extracted = tldextract.extract(url.lower())
+                    current_domain = extracted.registered_domain
+
+                    if current_domain in allowed_domains:
+                        print(f'this link is safe {url}')
+                        continue
+                    
+                    print(f"⚠️ Unknown link found: {url}\nChecking...")
+                    
+                    is_safe = check_url(url)
+
+                    if not is_safe:
+                        modified_text = modified_text.replace(url, "")
+                        modified_text = modified_text.replace("  ", " ")
+                        was_cleared = True
+                    
+                if was_cleared:
+                    pyperclip.copy(modified_text.strip())
+                    last_checked_text = modified_text
+                    print("✅ Dangerous link was cleaned")
+
+
+    # working only if smth went wrong
+    except Exception as e:
+        print(f'something went wrong:[{e}')
+        # just in case reset varible memory in case of error
+        # so that you can try checking the same link again
+        last_checked_text = ""
+
+    # sleep
+    time.sleep(0.5)
