@@ -32,6 +32,8 @@ while True:
 
             # finds all links in a text
             found_urls = url_pattern.findall(text)
+            bare_candidates = bare_domain_pattern.findall(text)
+            found_urls +=  [c for c in bare_candidates if is_valid_domain(c) and not any(c in full_url for full_url in found_urls)]
                 
             # checks it in whitelist
             if found_urls:
@@ -52,11 +54,13 @@ while True:
                     
                     print(f"⚠️ Unknown link found: {url}\nChecking...")
                     
-                    is_safe = check_url(url)
+                    url_for_check = url if url.lower().startswith(('https://', 'http://')) else 'http://' + url
+                    is_safe = check_url(url_for_check)
+
 
                     if is_safe is False:
                         modified_text = modified_text.replace(url, "")
-                        modified_text = re.sub(r' {2,}', '', modified_text)
+                        modified_text = re.sub(r' {2,}', ' ', modified_text)
                         was_cleared = True
                     elif is_safe is None:
                         print(f"⚠️ Не удалось проверить ссылку {url} Будьте осторожны!")

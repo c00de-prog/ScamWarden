@@ -67,12 +67,12 @@ def check_url(target_url):
                 
                 print("\n⏱️ Таймаут анализа, вердикт не получен")
             
-            return True
+            return None
             
         else:
             print(f"Error API: {response.status_code}")
-            return True
+            return None
 
     except Exception as er:
         print(f"\nОшибка внутри cu.py: [{er}]")
-        return True
+        return None
