@@ -13,6 +13,11 @@ if not os.path.exists(white_list):
         f.write('')
 
 url_pattern = re.compile(r'https?://[^\s]+')
+bare_domain_pattern = re.compile(r'\b[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.[a-zA-Z]{2,}\b')
+
+def is_valid_domain(condidate):
+    extracted = tldextract.extract(condidate)
+    return bool(extracted.suffix) and bool(extracted.domain)
 
 while True:
     try:    
