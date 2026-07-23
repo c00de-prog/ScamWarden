@@ -51,7 +51,7 @@ while True:
 
                     if not is_safe:
                         modified_text = modified_text.replace(url, "")
-                        modified_text = modified_text.replace("  ", " ")
+                        modified_text = re.sub(r' {2,}', '', modified_text)
                         was_cleared = True
                     
                 if was_cleared:
