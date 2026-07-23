@@ -49,11 +49,13 @@ while True:
                     
                     is_safe = check_url(url)
 
-                    if not is_safe:
+                    if is_safe is False:
                         modified_text = modified_text.replace(url, "")
                         modified_text = re.sub(r' {2,}', '', modified_text)
                         was_cleared = True
-                    
+                    elif is_safe is None:
+                        print(f"⚠️ Не удалось проверить ссылку {url} Будьте осторожны!")
+
                 if was_cleared:
                     pyperclip.copy(modified_text.strip())
                     last_checked_text = modified_text
