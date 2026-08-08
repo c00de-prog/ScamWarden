@@ -9,8 +9,6 @@ def check_domain_age(hostname):
 
         if isinstance(creation_date, list) and len(creation_date) > 0:
             creation_date = min(creation_date)
-        else:
-            return None
 
         age = date - creation_date
 

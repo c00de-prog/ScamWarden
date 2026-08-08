@@ -21,9 +21,7 @@ def check_ssl_cert(hostname):
         return {
             "issuer_cn": issuer_cn,
             "validity_days": validity_period.days,
-            "age_days": age
+            "age_days": age.days
         }
     except Exception as e:
         return None
-
-print(check_ssl_cert('www.python.org'))
