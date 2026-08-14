@@ -14,65 +14,61 @@ def check_url(target_url):
     }
     
     try:    
-        # Шаг 1: Проверяем по ID, есть ли ссылка в базе VirusTotal
         url_id = base64.urlsafe_b64encode(target_url.encode()).decode().strip("=")
         url = f"https://www.virustotal.com/api/v3/urls/{url_id}"
 
         response = requests.get(url, headers=headers)
 
-        # Если ссылка найдена в базе
         if response.status_code == 200:
             data = response.json()["data"]["attributes"]
             stats = data["last_analysis_stats"]
+            malicious_count = stats.get('malicious', 0)
             
-            if stats['malicious'] == 0 and stats['suspicious'] == 0:
-                print("site is safe")
-                return True   
+            
+            if malicious_count >= 3:
+                return {
+                    "is_malicious": True, 
+                    "malicious_count": malicious_count,
+                    "status": f"{malicious_count} engines flagged as malicious"
+                }
             else:
-                print("site is dangerous")
-                return False  
+                return {
+                    "is_malicious": False, 
+                    "malicious_count": malicious_count,
+                    "status": "clean_or_low_risk"
+                }
 
-        # Шаг 2: Если ссылки НЕТ в базе (Код 404) — отправляем на живой POST-анализ
-        # Шаг 2: Если ссылки НЕТ в базе (Код 404) — отправляем на живой POST-анализ
         elif response.status_code == 404:
-            print("ℹ️ Ссылки нет в базе. Отправляем на принудительный анализ...")
-            
+            print("ℹ️ Ссылки нет в базе VT. Отправляем на принудительный анализ...")
             scan_url = "https://www.virustotal.com/api/v3/urls"
             payload = {"url": target_url}
-            
             scan_response = requests.post(scan_url, data=payload, headers=headers)
             
             if scan_response.status_code == 200:
                 analysis_id = scan_response.json()["data"]["id"]
                 analysis_url = f"https://www.virustotal.com/api/v3/analyses/{analysis_id}"
                 
-                max_attempts = 20
-                for attempt in range(max_attempts):
+                for attempt in range(20):
                     result_response = requests.get(analysis_url, headers=headers)
                     if result_response.status_code == 200:
                         analysis_data = result_response.json()["data"]["attributes"]
-                        
-                        # Если анализ полностью завершён
                         if analysis_data["status"] == "completed":
                             stats = analysis_data["stats"]
-                            # Очищаем строку перед выводом финального результата
-                            print("\r" + " " * 50 + "\r", end="", flush=True)
-                            print(f"📊 Живой анализ завершен: {stats}")
-                            return stats['malicious'] == 0 and stats['suspicious'] == 0
-                    
-                    dots = "." * (attempt % 3 + 1)
-                    print(f"\r⏳ Ожидание вердикта песочницы{dots:<3}", end="", flush=True)
-                    
+                            malicious_count = stats.get('malicious', 0)
+                            
+                            is_bad = malicious_count >= 3
+                            return {
+                                "is_malicious": is_bad,
+                                "malicious_count": malicious_count,
+                                "status": "sandboxed"
+                            }
                     time.sleep(1.5)
-                
-                print("\n⏱️ Таймаут анализа, вердикт не получен")
             
-            return None
+            return {"is_malicious": None, "status": "vt_timeout"}
             
         else:
-            print(f"Error API: {response.status_code}")
-            return None
+            return {"is_malicious": None, "status": f"error_{response.status_code}"}
 
     except Exception as er:
         print(f"\nОшибка внутри cu.py: [{er}]")
-        return None
+        return {"is_malicious": None, "status": "exception"}

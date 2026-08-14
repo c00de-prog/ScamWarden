@@ -53,17 +53,18 @@ def find_login_link(url, soup):
 
 
 def looks_like_card_number(input_tag):
-    maxlength = input_tag.get("maxlength", "")
-    placeholder = input_tag.get("placeholder", "")
-    input_type = input_tag.get("type", "")
+    # Гарантируем, что переменные всегда строки, даже если ключ равен None
+    maxlength = str(input_tag.get("maxlength") or "")
+    placeholder = str(input_tag.get("placeholder") or "")
+    input_type = str(input_tag.get("type") or "")
 
-    # card numbers are typically 13-19 digits, often shown as "0000 0000 0000 0000"
+    # Номера карт (13-19 цифр)
     if maxlength.isdigit() and 13 <= int(maxlength) <= 19:
-        digits_and_spaces = re.fullmatch(r"[\d\s]+", placeholder or "")
-        if digits_and_spaces and input_type == "text":
+        digits_and_spaces = re.fullmatch(r"[\d\s]+", placeholder)
+        if digits_and_spaces and input_type.lower() == "text":
             return True
 
-    # expiry pattern like MM/YY or ММ/ГГ
+    # Паттерн срока действия (MM/YY или ММ/ГГ)
     if re.search(r"mm\s*/\s*yy|мм\s*/\s*гг", placeholder, re.IGNORECASE):
         return True
 
