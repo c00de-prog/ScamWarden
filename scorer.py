@@ -19,10 +19,19 @@ def evaluate_domain_ssl(age_result, ssl_result):
 def evaluate_site(vt_result, age_result, ssl_result, content_result):
     base_result = evaluate_domain_ssl(age_result, ssl_result)
 
-    if base_result["score"] >= 8 and content_result:
-        has_sensitive_fields = bool(content_result.get("password_fields") or content_result.get("card_fields"))
+    # 🛡️ ПРОВЕРКА КОНТЕНТА РАБОТАЕТ ВСЕГДА
+    if content_result:
+        has_sensitive_fields = bool(
+            content_result.get("password_fields") or content_result.get("card_fields")
+        )
+        
         if has_sensitive_fields:
-            base_result["score"] = 10
-            base_result["reason"] += " + login/payment form detected on suspicious site"
+            # Если сайт просит пароли/карты, но WHOIS/SSL выдали None (score == 0) ИЛИ сайт подозрителен (score >= 8)
+            if base_result["score"] >= 8:
+                base_result["score"] = 10
+                base_result["reason"] += " + login/payment form detected on suspicious site"
+            elif base_result["score"] == 0:
+                base_result["score"] = 8
+                base_result["reason"] = "login/payment form detected on unverified host (no WHOIS/SSL)"
 
     return base_result
