@@ -1,0 +1,9 @@
+beautifulsoup4==4.15.0
+cryptography==50.0.0
+groq==1.6.0
+httpx==0.28.1
+pyperclip==1.11.0
+python-dotenv==1.2.2
+python_whois==0.9.6
+Requests==2.34.2
+tldextract==5.3.1
