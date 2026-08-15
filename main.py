@@ -4,7 +4,7 @@ import re
 import time
 import pyperclip
 import tldextract
-from pipeline import check_url_algorithm
+from core.pipeline import check_url_algorithm
 
 white_list = "whitelist.txt"
 if not os.path.exists(white_list):
