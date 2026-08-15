@@ -1,101 +1,554 @@
 import asyncio
 import os
 import re
-import time
+from urllib.parse import urlparse
+
 import pyperclip
 import tldextract
+
 from core.pipeline import check_url_algorithm
 
-white_list = "whitelist.txt"
-if not os.path.exists(white_list):
-    with open(white_list, "w") as f:
-        f.write("")
 
-url_pattern = re.compile(r"https?://[^\s]+")
-bare_domain_pattern = re.compile(
-    r"\b[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.[a-zA-Z]{2,}\b"
+WHITE_LIST = "whitelist.txt"
+MAX_CACHE_SIZE = 5000
+CHECK_INTERVAL = 0.5
+
+TRAILING_CHARS = ".,!?;:)]}\"'"
+
+URL_PATTERN = re.compile(
+    r"https?://[^\s<>\[\]{}]+",
+    re.IGNORECASE
 )
 
-def is_valid_domain(candidate):
-    extracted = tldextract.extract(candidate)
-    return bool(extracted.suffix) and bool(extracted.domain)
+DOMAIN_PATTERN = re.compile(
+    r"(?<![@\w.-])"
+    r"[a-zA-Z0-9]"
+    r"(?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?"
+    r"(?:\.[a-zA-Z0-9]"
+    r"(?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+"
+    r"(?![@\w.-])"
+)
 
-# Кэш для хранения результатов проверок: { "url": result_dict }
+IP_PATTERN = re.compile(
+    r"(?<![\w.])"
+    r"(?:\d{1,3}\.){3}\d{1,3}"
+    r"(?::\d{1,5})?"
+    r"(?:/[^\s<>\[\]{}]*)?"
+    r"(?![\w.])"
+)
+
 checked_urls_cache = {}
 
-last_checked_text = pyperclip.paste().strip()
+
+def ensure_whitelist():
+    if not os.path.exists(WHITE_LIST):
+        with open(
+            WHITE_LIST,
+            "w",
+            encoding="utf-8"
+        ):
+            pass
 
 
-while True:
+def clean_url(url):
+    return url.strip().rstrip(TRAILING_CHARS)
+
+
+def has_scheme(url):
+    return url.lower().startswith(
+        ("http://", "https://")
+    )
+
+
+def normalize_url(url):
+    url = clean_url(url)
+
+    if has_scheme(url):
+        return url
+
+    return f"http://{url}"
+
+
+def is_valid_ip(value):
+    value = clean_url(value)
+
+    host = value.split("/", 1)[0]
+
+    if ":" in host:
+        host, port = host.rsplit(":", 1)
+
+        if not port.isdigit():
+            return False
+
+        if not 1 <= int(port) <= 65535:
+            return False
+
+    parts = host.split(".")
+
+    if len(parts) != 4:
+        return False
+
+    for part in parts:
+        if not part.isdigit():
+            return False
+
+        if len(part) > 1 and part.startswith("0"):
+            return False
+
+        number = int(part)
+
+        if not 0 <= number <= 255:
+            return False
+
+    return True
+
+
+def get_hostname(url):
     try:
-        text = pyperclip.paste().strip()
+        normalized = normalize_url(url)
+        parsed = urlparse(normalized)
 
-        if text and text != last_checked_text:
-            last_checked_text = text
+        if not parsed.hostname:
+            return None
 
-            found_urls = url_pattern.findall(text)
-            bare_candidates = bare_domain_pattern.findall(text)
-            found_urls += [
-                c
-                for c in bare_candidates
-                if is_valid_domain(c)
-                and not any(c in full_url for full_url in found_urls)
-            ]
+        return parsed.hostname.lower().rstrip(".")
 
-            # Оставляем только уникальные ссылки из текущего скопированного текста
-            unique_urls = list(dict.fromkeys(found_urls))
+    except (
+        ValueError,
+        TypeError
+    ):
+        return None
 
-            if unique_urls:
-                with open(white_list, "r") as f:
-                    allowed_domains = [
-                        line.strip().lower()
-                        for line in f.readlines()
-                        if line.strip()
-                    ]
 
-                modified_text = text
-                was_cleared = False
+def get_domain(hostname):
+    if not hostname:
+        return None
 
-                for url in unique_urls:
-                    extracted = tldextract.extract(url.lower())
-                    current_domain = extracted.top_domain_under_public_suffix
+    hostname = hostname.lower().rstrip(".")
 
-                    if current_domain in allowed_domains:
-                        print(f"this link is safe {url}")
+    if is_valid_ip(hostname):
+        return hostname
+
+    extracted = tldextract.extract(hostname)
+
+    domain = extracted.top_domain_under_public_suffix
+
+    if domain:
+        return domain.lower()
+
+    return hostname
+
+
+def is_valid_domain(value):
+    value = clean_url(value)
+
+    if not value:
+        return False
+
+    if is_valid_ip(value):
+        return False
+
+    extracted = tldextract.extract(value)
+
+    return bool(
+        extracted.domain
+        and extracted.suffix
+    )
+
+
+def extract_unique_urls(text):
+    candidates = []
+
+    candidates.extend(
+        URL_PATTERN.findall(text)
+    )
+
+    candidates.extend(
+        IP_PATTERN.findall(text)
+    )
+
+    candidates.extend(
+        DOMAIN_PATTERN.findall(text)
+    )
+
+    result = []
+    seen_hosts = set()
+    seen_exact = set()
+
+    for candidate in candidates:
+        candidate = clean_url(candidate)
+
+        if not candidate:
+            continue
+
+        hostname = get_hostname(candidate)
+
+        if not hostname:
+            continue
+
+        if is_valid_ip(hostname):
+            valid_candidate = candidate
+        elif is_valid_domain(hostname):
+            valid_candidate = candidate
+        else:
+            continue
+
+        exact_key = valid_candidate.lower()
+
+        if exact_key in seen_exact:
+            continue
+
+        if hostname in seen_hosts:
+            continue
+
+        seen_exact.add(exact_key)
+        seen_hosts.add(hostname)
+        result.append(valid_candidate)
+
+    return result
+
+
+def load_whitelist():
+    ensure_whitelist()
+
+    allowed_domains = set()
+    allowed_hosts = set()
+
+    try:
+        with open(
+            WHITE_LIST,
+            "r",
+            encoding="utf-8"
+        ) as file:
+            for line in file:
+                value = line.strip()
+
+                if not value:
+                    continue
+
+                if value.startswith("#"):
+                    continue
+
+                value = value.lower()
+
+                hostname = get_hostname(value)
+
+                if not hostname:
+                    continue
+
+                allowed_hosts.add(hostname)
+
+                domain = get_domain(hostname)
+
+                if domain:
+                    allowed_domains.add(domain)
+
+    except OSError as exc:
+        print(
+            f"⚠️ Whitelist error: {exc}"
+        )
+
+    return allowed_hosts, allowed_domains
+
+
+def is_allowed(
+    hostname,
+    allowed_hosts,
+    allowed_domains
+):
+    if not hostname:
+        return False
+
+    hostname = hostname.lower().rstrip(".")
+
+    if hostname in allowed_hosts:
+        return True
+
+    domain = get_domain(hostname)
+
+    if domain and domain in allowed_domains:
+        return True
+
+    return False
+
+
+def get_protocol(url):
+    url_lower = url.lower()
+
+    if url_lower.startswith("https://"):
+        return "HTTPS"
+
+    if url_lower.startswith("http://"):
+        return "HTTP"
+
+    return "NO SCHEME"
+
+
+def remove_dangerous_urls(
+    text,
+    dangerous_urls
+):
+    if not dangerous_urls:
+        return text
+
+    result = text
+
+    for url in sorted(
+        dangerous_urls,
+        key=len,
+        reverse=True
+    ):
+        start = 0
+
+        while True:
+            index = result.find(
+                url,
+                start
+            )
+
+            if index == -1:
+                break
+
+            before = (
+                index == 0
+                or not (
+                    result[index - 1].isalnum()
+                    or result[index - 1] in "._-"
+                )
+            )
+
+            end_index = index + len(url)
+
+            after = (
+                end_index == len(result)
+                or not (
+                    result[end_index].isalnum()
+                    or result[end_index] in "._-"
+                )
+            )
+
+            if before and after:
+                result = (
+                    result[:index]
+                    + result[end_index:]
+                )
+                start = index
+            else:
+                start = end_index
+
+    result = re.sub(
+        r"[ \t]{2,}",
+        " ",
+        result
+    )
+
+    result = re.sub(
+        r"[ \t]+([,.!?;:])",
+        r"\1",
+        result
+    )
+
+    return result.strip()
+
+
+async def check_url(
+    url,
+    allowed_hosts,
+    allowed_domains
+):
+    url_for_check = normalize_url(url)
+    hostname = get_hostname(url_for_check)
+
+    if not hostname:
+        return None, None, None
+
+    if is_allowed(
+        hostname,
+        allowed_hosts,
+        allowed_domains
+    ):
+        print(
+            f"✅ This link is safe: {url}"
+        )
+        return None, hostname, None
+
+    domain = get_domain(hostname)
+
+    if not domain:
+        return None, hostname, None
+
+    cache_key = hostname
+
+    if cache_key in checked_urls_cache:
+        return (
+            checked_urls_cache[cache_key],
+            hostname,
+            domain
+        )
+
+    protocol = get_protocol(url)
+
+    print(
+        f"⚠️ Unknown link found: {url}"
+    )
+    print(
+        f"Protocol: {protocol}"
+    )
+    print(
+        f"Checking: {url_for_check}"
+    )
+
+    try:
+        result = await check_url_algorithm(
+            url_for_check,
+            domain
+        )
+
+        if not isinstance(result, dict):
+            result = {
+                "score": 0,
+                "reason": "Invalid checker response"
+            }
+
+    except Exception as exc:
+        print(
+            f"❌ Check failed for {url}: {exc}"
+        )
+
+        result = {
+            "score": 0,
+            "reason": str(exc)
+        }
+
+    if len(checked_urls_cache) >= MAX_CACHE_SIZE:
+        checked_urls_cache.clear()
+
+    checked_urls_cache[cache_key] = result
+
+    print(
+        f"Score: {result.get('score', 0)} — "
+        f"{result.get('reason', '')}"
+    )
+
+    return result, hostname, domain
+
+
+async def main():
+    ensure_whitelist()
+
+    last_checked_text = (
+        pyperclip.paste().strip()
+    )
+
+    allowed_hosts, allowed_domains = (
+        load_whitelist()
+    )
+
+    try:
+        whitelist_mtime = os.path.getmtime(
+            WHITE_LIST
+        )
+    except OSError:
+        whitelist_mtime = None
+
+    while True:
+        try:
+            try:
+                current_mtime = (
+                    os.path.getmtime(
+                        WHITE_LIST
+                    )
+                )
+
+                if current_mtime != whitelist_mtime:
+                    (
+                        allowed_hosts,
+                        allowed_domains
+                    ) = load_whitelist()
+
+                    whitelist_mtime = (
+                        current_mtime
+                    )
+
+            except OSError:
+                pass
+
+            text = pyperclip.paste().strip()
+
+            if (
+                text
+                and text != last_checked_text
+            ):
+                last_checked_text = text
+
+                urls = extract_unique_urls(
+                    text
+                )
+
+                dangerous_urls = []
+
+                for url in urls:
+                    result, _, _ = await check_url(
+                        url,
+                        allowed_hosts,
+                        allowed_domains
+                    )
+
+                    if result is None:
                         continue
 
-                    # 🧠 ПРОВЕРКА КЭША: Если ссылка уже проверялась ранее
-                    if url in checked_urls_cache:
-                        result = checked_urls_cache[url]
-                    else:
-                        print(f"⚠️ Unknown link found: {url}\nChecking...")
-                        url_for_check = (
-                            url
-                            if url.lower().startswith(("https://", "http://"))
-                            else "http://" + url
+                    score = result.get(
+                        "score",
+                        0
+                    )
+
+                    if score >= 7:
+                        dangerous_urls.append(url)
+
+                    elif score == 0:
+                        print(
+                            f"⚠️ Не удалось проверить "
+                            f"ссылку: {url}"
                         )
-                        result = asyncio.run(
-                            check_url_algorithm(url_for_check, current_domain)
+
+                if dangerous_urls:
+                    cleaned_text = (
+                        remove_dangerous_urls(
+                            text,
+                            dangerous_urls
                         )
-                        # Сохраняем результат в кэш
-                        checked_urls_cache[url] = result
-                        print(f"Score: {result['score']} — {result['reason']}")
+                    )
 
-                    if result["score"] >= 7:
-                        modified_text = modified_text.replace(url, "")
-                        modified_text = re.sub(r" {2,}", " ", modified_text)
-                        was_cleared = True
-                    elif result["score"] == 0:
-                        print(f"⚠️ Не удалось проверить ссылку {url}.")
+                    if cleaned_text != text:
+                        pyperclip.copy(
+                            cleaned_text
+                        )
 
-                if was_cleared:
-                    cleaned_text = modified_text.strip()
-                    pyperclip.copy(cleaned_text)
-                    last_checked_text = cleaned_text
-                    print("✅ Dangerous link was cleaned")
+                        last_checked_text = (
+                            cleaned_text
+                        )
 
-    except Exception as e:
-        print(f"something went wrong: [{e}]")
-        last_checked_text = ""
+                        print(
+                            f"✅ Removed "
+                            f"{len(dangerous_urls)} "
+                            f"dangerous link(s)"
+                        )
 
-    time.sleep(0.5)
+            await asyncio.sleep(
+                CHECK_INTERVAL
+            )
+
+        except KeyboardInterrupt:
+            break
+
+        except Exception as exc:
+            print(
+                f"❌ Something went wrong: "
+                f"[{exc}]"
+            )
+
+            await asyncio.sleep(1)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
